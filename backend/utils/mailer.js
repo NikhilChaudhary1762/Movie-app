@@ -9,6 +9,29 @@
 // cannot work there; use Brevo or Resend (they use normal HTTPS) instead.
 const nodemailer = require("nodemailer");
 
+// Reads an environment variable tolerantly: ignores case and stray spaces in
+// the NAME, trims the value, and accepts common misspellings (BRAVO for BREVO).
+function env(...names) {
+  const wanted = names.map((n) => n.toUpperCase());
+  for (const [key, value] of Object.entries(process.env)) {
+    if (wanted.includes(key.trim().toUpperCase()) && String(value || "").trim()) {
+      return String(value).trim().replace(/^["']|["']$/g, "");
+    }
+  }
+  return "";
+}
+
+const brevoKey = () => env("BREVO_API_KEY", "BRAVO_API_KEY", "SENDINBLUE_API_KEY");
+const resendKey = () => env("RESEND_API_KEY");
+const fromAddress = () => env("MAIL_FROM", "BREVO_SENDER", "SENDER_EMAIL") || env("EMAIL_USER");
+
+// One line at startup so the Render logs show what was found (never the values).
+console.log(
+  "Mail provider:",
+  brevoKey() ? "Brevo (API)" : resendKey() ? "Resend (API)" : "Gmail SMTP (blocked on Render free plan)",
+  "| from:", fromAddress() || "NOT SET"
+);
+
 const withTimeout = (promise, ms, label) =>
   Promise.race([
     promise,
@@ -31,13 +54,13 @@ async function postJson(url, headers, body, label) {
 }
 
 async function sendMail({ to, subject, text, html }) {
-  const fromEmail = process.env.MAIL_FROM || process.env.EMAIL_USER;
+  const fromEmail = fromAddress();
   const fromName = "MovieFlex";
 
-  if (process.env.BREVO_API_KEY) {
+  if (brevoKey()) {
     return postJson(
       "https://api.brevo.com/v3/smtp/email",
-      { "api-key": process.env.BREVO_API_KEY },
+      { "api-key": brevoKey() },
       {
         sender: { name: fromName, email: fromEmail },
         to: [{ email: to }],
@@ -49,10 +72,10 @@ async function sendMail({ to, subject, text, html }) {
     );
   }
 
-  if (process.env.RESEND_API_KEY) {
+  if (resendKey()) {
     return postJson(
       "https://api.resend.com/emails",
-      { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      { Authorization: `Bearer ${resendKey()}` },
       { from: `${fromName} <${fromEmail}>`, to: [to], subject, html, text },
       "Resend"
     );
