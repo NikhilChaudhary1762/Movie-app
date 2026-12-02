@@ -1,8 +1,10 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import Seo from '../components/Seo'
+import { SITE_URL } from '../config'
 
 const getYouTubeEmbedUrl = (url) => {
   try {
@@ -46,6 +48,47 @@ export default function MovieDetails() {
   const [videoError, setVideoError] = useState(false)
   const [mediaAccess, setMediaAccess] = useState(null)
   const [mediaLoading, setMediaLoading] = useState(false)
+  const [playerKey, setPlayerKey] = useState(0)
+  const videoRef = useRef(null)
+  const resumeAtRef = useRef(0)
+  const retriesRef = useRef(0)
+
+  // Backend URL builders. Playback and download go through the API, which
+  // reads the private file / makes a fresh link on every request, so nothing
+  // stored in the page can "expire" while someone is watching.
+  const apiBase = (api.defaults.baseURL || '').replace(/\/$/, '')
+  const tokenQuery = () =>
+    `token=${encodeURIComponent(localStorage.getItem('token') || '')}`
+  const streamSrc = `${apiBase}/movies/${id}/stream?${tokenQuery()}`
+
+  // If the connection drops mid-movie (sleeping phone, network change, server
+  // restart) reconnect and continue from the same second instead of failing.
+  const handleVideoError = () => {
+    const video = videoRef.current
+    if (retriesRef.current < 5) {
+      retriesRef.current += 1
+      resumeAtRef.current = video?.currentTime || resumeAtRef.current
+      setTimeout(() => setPlayerKey((k) => k + 1), 1500 * retriesRef.current)
+      return
+    }
+    setVideoError(true)
+  }
+
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current
+    if (video && resumeAtRef.current > 0) {
+      video.currentTime = resumeAtRef.current
+      video.play().catch(() => {})
+    }
+  }
+
+  const handleTimeUpdate = () => {
+    const video = videoRef.current
+    if (video && !video.error) {
+      resumeAtRef.current = video.currentTime
+      retriesRef.current = 0
+    }
+  }
 
   const requireLogin = (returnTo = `${location.pathname}${location.hash}`) => {
     if (isAuthenticated) return true
@@ -60,22 +103,14 @@ export default function MovieDetails() {
     document.getElementById('watch')?.scrollIntoView({ behavior: 'smooth' })
   }
 
-  const downloadMovie = async () => {
+  const downloadMovie = () => {
     if (!requireLogin()) return
-    try {
-      setMediaLoading(true)
-      const { data } = await api.get(`/movies/${id}/access`)
-      const url = (data.media || data).downloadUrl
-      if (!url) {
-        setWatchlistMessage('Download is not available for this movie.')
-        return
-      }
-      window.open(url, '_blank', 'noopener,noreferrer')
-    } catch (error) {
-      setWatchlistMessage(error.response?.data?.message || 'Unable to get download link.')
-    } finally {
-      setMediaLoading(false)
-    }
+    // The server creates a brand-new download link at the moment of the click.
+    window.open(
+      `${apiBase}/movies/${id}/download?${tokenQuery()}`,
+      '_blank',
+      'noopener,noreferrer'
+    )
   }
 
   useEffect(() => {
@@ -247,8 +282,50 @@ export default function MovieDetails() {
     ? getYouTubeEmbedUrl(movie.trailerUrl)
     : ''
 
+  const moviePath = `/movies/${id}`
+  const movieSchema = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Movie',
+      name: movie.title,
+      description: movie.description || undefined,
+      image: movie.poster || undefined,
+      url: `${SITE_URL}${moviePath}`,
+      dateCreated: movie.releaseDate || undefined,
+      genre: movie.genres?.length ? movie.genres : undefined,
+      inLanguage: movie.language || undefined,
+      duration: movie.duration ? `PT${Number(movie.duration)}M` : undefined,
+      aggregateRating: movie.rating
+        ? {
+            '@type': 'AggregateRating',
+            ratingValue: movie.rating,
+            bestRating: 10,
+            worstRating: 0,
+            ratingCount: 1,
+          }
+        : undefined,
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: 'Movies', item: `${SITE_URL}/movies` },
+        { '@type': 'ListItem', position: 3, name: movie.title, item: `${SITE_URL}${moviePath}` },
+      ],
+    },
+  ]
+
   return (
     <div className="min-h-screen overflow-hidden bg-zinc-950 text-white">
+      <Seo
+        title={`${movie.title}${year !== 'N/A' ? ` (${year})` : ''} - Watch Online`}
+        description={movie.description || `Watch ${movie.title} online on MovieFlex.`}
+        path={moviePath}
+        image={movie.poster}
+        type="video.movie"
+        schema={movieSchema}
+      />
 
       {/* HERO */}
       <section
@@ -270,7 +347,8 @@ export default function MovieDetails() {
             <div className="group shrink-0">
               <img
                 src={movie.poster || 'https://placehold.co/400x600?text=No+Poster'}
-                alt={movie.title}
+                alt={`${movie.title} movie poster`}
+                loading="eager"
                 className="w-40 rounded-2xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.7)] transition duration-500 group-hover:-translate-y-2 group-hover:scale-105 sm:w-52 md:w-64 lg:w-72"
               />
             </div>
@@ -459,7 +537,7 @@ export default function MovieDetails() {
               </div>
             ) : mediaLoading ? (
               <div className="flex aspect-video items-center justify-center text-zinc-300">Loading secure video...</div>
-            ) : !mediaAccess?.watchUrl ? (
+            ) : !mediaAccess?.watchUrl && !mediaAccess?.streamPath ? (
               <div className="flex aspect-video items-center justify-center text-zinc-400">Video link is not available.</div>
             ) : videoError ? (
               <div className="flex aspect-video flex-col items-center justify-center gap-3 p-6 text-center">
@@ -467,24 +545,33 @@ export default function MovieDetails() {
                   Video load nahi ho paya.
                 </p>
                 <p className="text-sm text-zinc-400">
-                  MP4 URL, server access aur video format check karein.
+                  Connection toot gaya tha. Dobara try karein.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retriesRef.current = 0
+                    setVideoError(false)
+                    setPlayerKey((k) => k + 1)
+                  }}
+                  className="rounded-xl bg-red-600 px-5 py-2 font-bold text-white"
+                >
+                  Retry
+                </button>
               </div>
             ) : (
               <video
-                key={mediaAccess.watchUrl}
+                key={`${id}-${playerKey}`}
+                ref={videoRef}
+                src={streamSrc}
                 controls
                 playsInline
                 preload="metadata"
                 className="aspect-video w-full bg-black"
-                onError={() => setVideoError(true)}
+                onLoadedMetadata={handleLoadedMetadata}
+                onTimeUpdate={handleTimeUpdate}
+                onError={handleVideoError}
               >
-                <source
-                  src={mediaAccess.watchUrl?.startsWith("https://s3.") && mediaAccess.watchUrl.includes("backblazeb2.com")
-                    ? `${(api.defaults.baseURL || "").replace(/\/$/, "")}/movies/${id}/stream?token=${encodeURIComponent(localStorage.getItem("token") || "")}`
-                    : mediaAccess.watchUrl}
-                  type="video/mp4"
-                />
                 Your browser does not support video playback.
               </video>
             )}
@@ -555,7 +642,8 @@ export default function MovieDetails() {
               >
                 <img
                   src={similar.poster || 'https://placehold.co/400x600?text=No+Poster'}
-                  alt={similar.title}
+                  alt={`${similar.title} movie poster`}
+                  loading="lazy"
                   className="aspect-2/3 w-full object-cover transition duration-500 group-hover:scale-105"
                 />
 

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import api from "../services/api";
 import "./AdminDashboard.css";
 import MovieUpload from "../components/MovieUpload";
+import PosterUpload from "../components/PosterUpload";
 
 import {
   ResponsiveContainer,
@@ -600,13 +601,12 @@ function AdminDashboard() {
               required
             />
 
-            <input
-              name="poster"
-              type="url"
+            <PosterUpload
+              folder="movies"
               value={formData.poster}
-              onChange={handleChange}
-              placeholder="Poster URL"
-              required
+              onChange={(url) =>
+                setFormData((prev) => ({ ...prev, poster: url }))
+              }
             />
 
             <input

@@ -720,12 +720,14 @@ const imageUpload = multer({
 router.post("/", imageUpload.single("file"), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success:false, message:"Image file is required" });
+    // Poster / thumbnail folder (whitelisted): ?folder=movies | series | episodes
+    const folder = ["movies", "series", "episodes"].includes(req.query.folder) ? req.query.folder : "series";
     if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
       return res.status(503).json({ success:false, message:"Image storage is not configured. Set Cloudinary environment variables." });
     }
     const uploaded = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
-        { folder:"movieflex/series", resource_type:"image", transformation:[{ quality:"auto", fetch_format:"auto" }] },
+        { folder:`movieflex/${folder}`, resource_type:"image", transformation:[{ quality:"auto", fetch_format:"auto" }] },
         (error, result) => error ? reject(error) : resolve(result)
       );
       stream.end(req.file.buffer);

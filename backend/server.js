@@ -14,6 +14,7 @@ const watchlistRoutes = require("./routes/watchlistRoutes");
 const uploadRoutes = require("./routes/uploadRoutes");
 const seriesRoutes = require("./routes/seriesRoutes");
 const episodeRoutes = require("./routes/episodeRoutes");
+const seoRoutes = require("./routes/seoRoutes");
 
 const app = express();
 
@@ -83,6 +84,9 @@ app.use("/api/movies", movieRoutes);
 app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/series", seriesRoutes);
 app.use("/api/episodes", episodeRoutes);
+app.use("/api/seo", seoRoutes);
+// Same sitemap at the API root too, handy for Search Console.
+app.use("/sitemap.xml", (req, res, next) => { req.url = "/sitemap.xml"; seoRoutes(req, res, next); });
 
 // Movie video upload
 app.use("/api/upload", uploadRoutes);

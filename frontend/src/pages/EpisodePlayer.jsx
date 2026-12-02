@@ -16,6 +16,7 @@ import {
 
 import api from "../services/api";
 import Navbar from "../components/Navbar";
+import Seo from "../components/Seo";
 
 const EpisodePlayer = () => {
   const { id } = useParams();
@@ -33,10 +34,14 @@ const EpisodePlayer = () => {
   const [retrying, setRetrying] = useState(false);
 
   const progressKey = `episode-progress-${id}`;
+  const retriesRef = useRef(0);
+  const resumeAtRef = useRef(0);
 
   // LOAD EPISODE
   useEffect(() => {
     let active = true;
+    retriesRef.current = 0;
+    resumeAtRef.current = 0;
 
     const fetchEpisode = async () => {
       try {
@@ -92,6 +97,7 @@ const EpisodePlayer = () => {
     try {
       setRetrying(true);
       setMediaError("");
+      retriesRef.current = 0;
       const res = await api.get(`/episodes/${id}`);
       const freshEpisode = res.data.episode || res.data;
       if (!freshEpisode?.videoUrl) {
@@ -110,6 +116,16 @@ const EpisodePlayer = () => {
   const handleVideoError = () => {
     const video = videoRef.current;
     const code = video?.error?.code;
+
+    // Network drop / server restart mid-episode: reconnect and continue from
+    // the same second (up to 5 times) before showing an error.
+    if ((code === 2 || code === 4 || !code) && retriesRef.current < 5) {
+      retriesRef.current += 1;
+      resumeAtRef.current = video?.currentTime || resumeAtRef.current;
+      setTimeout(() => setVideoReload((value) => value + 1), 1500 * retriesRef.current);
+      return;
+    }
+
     const messages = {
       1: "Video loading was cancelled.",
       2: "Network error while downloading the video. Check the B2 signed URL and bucket access.",
@@ -126,7 +142,7 @@ const EpisodePlayer = () => {
 
     setDuration(video.duration || 0);
 
-    const saved = Number(
+    const saved = resumeAtRef.current || Number(
       localStorage.getItem(`episode-progress-${id}`) || 0
     );
 
@@ -134,6 +150,7 @@ const EpisodePlayer = () => {
 
     if (saved > 0 && saved < video.duration) {
       video.currentTime = saved;
+      if (resumeAtRef.current) video.play().catch(() => {});
     }
   };
 
@@ -143,6 +160,8 @@ const EpisodePlayer = () => {
     if (!video || !video.duration) return;
 
     const current = video.currentTime;
+    resumeAtRef.current = current;
+    retriesRef.current = 0;
 
     localStorage.setItem(progressKey, String(current));
     setSavedTime(current);
@@ -240,6 +259,11 @@ const EpisodePlayer = () => {
 
   return (
     <div className="min-h-screen bg-[#080808] text-white">
+      <Seo
+        title={`${episode.title || "Episode"} - ${episode.series?.title || "Web Series"}`}
+        path={`/watch/episode/${id}`}
+        noindex
+      />
       <Navbar />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -395,7 +419,7 @@ const EpisodePlayer = () => {
 
               {episode.downloadUrl && (
                 <a
-                  href={episode.downloadUrl}
+                  href={`${apiBase}/episodes/${id}/download?token=${encodeURIComponent(token)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-zinc-300 transition hover:border-green-500/40 hover:text-green-400"

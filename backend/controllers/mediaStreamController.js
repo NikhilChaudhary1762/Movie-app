@@ -1,10 +1,15 @@
 const Episode = require("../models/Episode");
 const Movie = require("../models/Movie");
 const { getVideoObject } = require("../config/b2Storage");
+const { normalizeMediaRef } = require("../utils/mediaRef");
 
-function pipeObject(req, res, value) {
+function pipeObject(req, res, rawValue) {
+  // Old records may contain an expired signed URL; recover the permanent key.
+  const value = normalizeMediaRef(rawValue || "");
   if (!value) return res.status(404).json({ success: false, message: "Video is not attached" });
-  if (!value.startsWith("b2://")) return res.status(400).json({ success: false, message: "This media is not stored in private B2" });
+  // Externally hosted video (plain https link): send the player straight there.
+  if (/^https?:\/\//i.test(value)) return res.redirect(302, value);
+  if (!value.startsWith("b2://")) return res.status(400).json({ success: false, message: "Unsupported video reference" });
   getVideoObject(value, req.headers.range).then((obj) => {
     const status = obj.ContentRange ? 206 : 200;
     res.status(status);
