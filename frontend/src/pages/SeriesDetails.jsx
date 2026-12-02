@@ -14,6 +14,8 @@ import {
 
 import api from "../services/api";
 import Navbar from "../components/Navbar";
+import Seo from "../components/Seo";
+import { SITE_URL } from "../config";
 
 const SeriesDetails = () => {
   const { id } = useParams();
@@ -121,6 +123,35 @@ const SeriesDetails = () => {
 
   return (
     <>
+      <Seo
+        title={`${series.title} - Watch Web Series Online`}
+        description={series.description || `Watch ${series.title} web series online on MovieFlex.`}
+        path={`/series/${id}`}
+        image={series.poster}
+        type="video.tv_show"
+        schema={[
+          {
+            "@context": "https://schema.org",
+            "@type": "TVSeries",
+            name: series.title,
+            description: series.description || undefined,
+            image: series.poster || undefined,
+            genre: series.genres?.length ? series.genres : undefined,
+            numberOfSeasons: series.totalSeasons || undefined,
+            url: `${SITE_URL}/series/${id}`,
+            dateCreated: series.createdAt || undefined,
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+              { "@type": "ListItem", position: 2, name: "Web Series", item: `${SITE_URL}/series` },
+              { "@type": "ListItem", position: 3, name: series.title, item: `${SITE_URL}/series/${id}` },
+            ],
+          },
+        ]}
+      />
       <Navbar />
 
       <div className="min-h-screen bg-[#080808] text-white">

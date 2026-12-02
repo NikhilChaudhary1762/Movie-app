@@ -1,5 +1,6 @@
 
 const Movie = require("../models/Movie");
+const { normalizeMediaRef } = require("../utils/mediaRef");
 
 // ===============================
 // GET ALL MOVIES
@@ -85,24 +86,52 @@ const getMovieById = async (req, res) => {
 
 const { getSignedVideoUrl } = require("../config/b2Storage");
 
+// Playback never uses a time-limited link: the player streams through
+// /api/movies/:id/stream, which reads the private B2 file on every request
+// and therefore keeps working for as long as the user is logged in.
+// The download button calls /api/movies/:id/download, which creates a fresh
+// signed link at click time, so it can never be "already expired".
 const getMovieAccess = async (req, res) => {
   try {
-    const movie = await Movie.findById(req.params.id).select("watchUrl downloadUrl");
+    const movie = await Movie.findById(req.params.id).select("watchUrl downloadUrl").lean();
     if (!movie) return res.status(404).json({ success: false, message: "Movie not found" });
 
-    const signIfB2 = async (value, expiresIn = 86400) =>
-      value && value.startsWith("b2://") ? getSignedVideoUrl(value, expiresIn) : (value || "");
+    const isAdmin = req.user?.role === "admin";
+    const watchUrl = normalizeMediaRef(movie.watchUrl || "");
+    const downloadUrl = normalizeMediaRef(movie.downloadUrl || "");
 
     res.status(200).json({
       success: true,
       media: {
-        watchUrl: await signIfB2(movie.watchUrl),
-        downloadUrl: await signIfB2(movie.downloadUrl, 3600),
+        // Admins get the stored reference so the edit form can save it back
+        // unchanged. Everyone else only gets a permanent proxy marker.
+        watchUrl: isAdmin ? watchUrl : (watchUrl ? "stream" : ""),
+        downloadUrl: isAdmin ? downloadUrl : (downloadUrl ? "download" : ""),
+        streamPath: watchUrl ? `/movies/${req.params.id}/stream` : "",
+        downloadPath: downloadUrl ? `/movies/${req.params.id}/download` : "",
       },
     });
   } catch (error) {
     console.error("Movie access error:", error);
-    res.status(500).json({ success: false, message: error.message || "Unable to create video URL" });
+    res.status(500).json({ success: false, message: error.message || "Unable to load video access" });
+  }
+};
+
+// GET /api/movies/:id/download  (login required) -> 302 to a fresh signed URL
+const downloadMovie = async (req, res) => {
+  try {
+    const movie = await Movie.findById(req.params.id).select("downloadUrl").lean();
+    if (!movie) return res.status(404).json({ success: false, message: "Movie not found" });
+
+    const ref = normalizeMediaRef(movie.downloadUrl || "");
+    if (!ref) return res.status(404).json({ success: false, message: "Download is not available" });
+
+    const target = ref.startsWith("b2://") ? await getSignedVideoUrl(ref, 3600) : ref;
+    res.set("Cache-Control", "no-store");
+    return res.redirect(302, target);
+  } catch (error) {
+    console.error("Movie download error:", error);
+    return res.status(500).json({ success: false, message: "Unable to create download link" });
   }
 };
 
@@ -131,8 +160,8 @@ const createMovie = async (req, res) => {
       title: title.trim(),
       description: description.trim(),
       poster: poster.trim(),
-      watchUrl: watchUrl.trim(),
-      downloadUrl: (downloadUrl || "").trim(),
+      watchUrl: normalizeMediaRef(watchUrl),
+      downloadUrl: normalizeMediaRef(downloadUrl || ""),
       createdBy: req.user._id,
     });
 
@@ -191,8 +220,12 @@ const updateMovie = async (req, res) => {
     }
     if (typeof update.title === "string") update.title = update.title.trim();
     if (typeof update.poster === "string") update.poster = update.poster.trim();
-    if (typeof update.watchUrl === "string") update.watchUrl = update.watchUrl.trim();
-    if (typeof update.downloadUrl === "string") update.downloadUrl = update.downloadUrl.trim();
+    // Never store expiring signed links; convert them back to permanent b2:// keys.
+    if (typeof update.watchUrl === "string") update.watchUrl = normalizeMediaRef(update.watchUrl);
+    if (typeof update.downloadUrl === "string") update.downloadUrl = normalizeMediaRef(update.downloadUrl);
+    // "stream"/"download" are display markers, never real values.
+    if (update.watchUrl === "stream") delete update.watchUrl;
+    if (update.downloadUrl === "download") delete update.downloadUrl;
 
     const movie = await Movie.findByIdAndUpdate(
       req.params.id,
@@ -230,6 +263,7 @@ module.exports = {
   getMovies,
   getMovieById,
   getMovieAccess,
+  downloadMovie,
   createMovie,
   deleteMovie,
   updateMovie,

@@ -12,9 +12,11 @@ const {
   updateEpisode,
   deleteEpisode,
   getEpisodesBySeriesAndSeason,
+  downloadEpisode,
 } = require("../controllers/episodeController");
 
 router.get("/:id/stream", streamAuth, streamEpisode);
+router.get("/:id/download", streamAuth, downloadEpisode);
 
 // Episode media URLs are signed; require a logged-in user to retrieve them.
 router.get("/series/:seriesId/season/:seasonNumber", protect, getEpisodesBySeriesAndSeason);

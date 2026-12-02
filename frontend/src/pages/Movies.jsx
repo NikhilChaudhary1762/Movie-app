@@ -1,7 +1,10 @@
 
 import { useCallback, useEffect,  useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import axios from "axios";
+import api from "../services/api";
+import Navbar from "../components/Navbar";
+import Seo from "../components/Seo";
+import { SITE_URL } from "../config";
 import {
   Search,
   Play,
@@ -14,8 +17,6 @@ import {
   X,
 } from "lucide-react";
 
-const API_URL = "https://movieflex99.onrender.com/api";
-
 function Movies() {
   const [movies, setMovies] = useState([]);
   const [search, setSearch] = useState("");
@@ -26,7 +27,7 @@ function Movies() {
  
 const fetchMovies = useCallback(async () => {
   try {
-    const response = await axios.get(`${API_URL}/movies`);
+    const response = await api.get("/movies");
 
     const data = response.data.movies || response.data;
 
@@ -52,16 +53,19 @@ const fetchMovies = useCallback(async () => {
   }, [fetchMovies]);
 
 
+  // Genres come from the movies themselves (the model stores them in `genres`).
+  const getMovieGenres = (movie) =>
+    Array.isArray(movie.genres) && movie.genres.length
+      ? movie.genres
+      : Array.isArray(movie.genre)
+        ? movie.genre
+        : movie.genre
+          ? [movie.genre]
+          : [];
+
   const genres = [
     "All",
-    "Action",
-    "Comedy",
-    "Drama",
-    "Romance",
-    "Thriller",
-    "Horror",
-    "Adventure",
-    "Sci-Fi",
+    ...new Set(movies.flatMap((movie) => getMovieGenres(movie))),
   ];
 
   const filteredMovies = useMemo(() => {
@@ -70,11 +74,7 @@ const fetchMovies = useCallback(async () => {
 
       const matchesSearch = title.includes(search.toLowerCase());
 
-      const movieGenres = Array.isArray(movie.genre)
-        ? movie.genre
-        : movie.genre
-        ? [movie.genre]
-        : [];
+      const movieGenres = getMovieGenres(movie);
 
       const matchesGenre =
         genre === "All" ||
@@ -94,13 +94,35 @@ const fetchMovies = useCallback(async () => {
     movie.thumbnail ||
     "https://placehold.co/400x600/18181b/ffffff?text=MovieFlex";
 
-  const getGenres = (movie) =>
-    Array.isArray(movie.genre)
-      ? movie.genre.join(" • ")
-      : movie.genre || "Entertainment";
+  const getGenres = (movie) => {
+    const list = getMovieGenres(movie);
+    return list.length ? list.join(" • ") : "Entertainment";
+  };
 
   return (
     <div className="min-h-screen bg-[#08090d] text-white">
+      <Seo
+        title="Watch Movies Online"
+        description="Browse and watch the latest movies online on MovieFlex. Filter by genre and find your next favourite film."
+        path="/movies"
+        image={featuredMovie ? getPoster(featuredMovie) : undefined}
+        schema={{
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: "Movies on MovieFlex",
+          url: `${SITE_URL}/movies`,
+          mainEntity: {
+            "@type": "ItemList",
+            itemListElement: movies.slice(0, 20).map((m, i) => ({
+              "@type": "ListItem",
+              position: i + 1,
+              url: `${SITE_URL}/movies/${m._id}`,
+              name: m.title,
+            })),
+          },
+        }}
+      />
+      <Navbar />
 
       {/* ================= HERO ================= */}
       <section className="relative overflow-hidden border-b border-white/5">
@@ -344,7 +366,7 @@ const fetchMovies = useCallback(async () => {
 
                   <img
                     src={getPoster(movie)}
-                    alt={movie.title || "Movie"}
+                    alt={`${movie.title || "Movie"} movie poster`}
                     loading="lazy"
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
                   />
@@ -376,7 +398,7 @@ const fetchMovies = useCallback(async () => {
                   <div className="absolute bottom-0 left-0 right-0 p-4">
 
                     <div className="mb-2 flex items-center gap-2 text-xs text-gray-300">
-                      <span>{movie.releaseYear || movie.year || "Movie"}</span>
+                      <span>{movie.releaseYear || movie.year || (movie.releaseDate ? new Date(movie.releaseDate).getFullYear() : "Movie")}</span>
                       <span>•</span>
                       <span className="truncate">{getGenres(movie)}</span>
                     </div>

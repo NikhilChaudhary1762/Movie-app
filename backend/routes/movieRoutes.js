@@ -5,6 +5,7 @@ const {
   getMovies,
   getMovieById,
   getMovieAccess,
+  downloadMovie,
   createMovie,
   deleteMovie,
   updateMovie
@@ -18,6 +19,7 @@ const { streamMovie } = require("../controllers/mediaStreamController");
 router.get("/", getMovies);
 router.get("/:id/stream", streamAuth, streamMovie);
 router.get("/:id/access", protect, getMovieAccess);
+router.get("/:id/download", streamAuth, downloadMovie);
 router.get("/:id", getMovieById);
 
 router.post("/", protect, admin, createMovie);

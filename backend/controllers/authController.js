@@ -3,7 +3,7 @@ const User = require('../models/User')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const crypto = require('crypto')
-const nodemailer = require('nodemailer')
+const { sendMail } = require('../utils/mailer')
 
 // Generate JWT Token
 const generateToken = (userId) => {
@@ -173,20 +173,11 @@ const forgotPassword = async (req, res) => {
 
     await user.save()
 
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-    })
-
     const resetUrl =
       `${process.env.FRONTEND_URL}/reset-password/${resetToken}`
 
     try {
-      await transporter.sendMail({
-        from: `"MovieFlex" <${process.env.EMAIL_USER}>`,
+      await sendMail({
         to: user.email,
         subject: 'MovieFlex Password Reset',
         text: `Reset your MovieFlex password using this link: ${resetUrl}. This link expires in 15 minutes.`,
@@ -206,6 +197,7 @@ const forgotPassword = async (req, res) => {
       user.resetPasswordExpires = undefined
       await user.save()
 
+      console.error('Reset email failed:', mailError.message)
       throw mailError
     }
 

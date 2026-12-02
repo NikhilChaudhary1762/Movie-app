@@ -12,6 +12,8 @@ import {
 
 import api from "../services/api";
 import Navbar from "../components/Navbar";
+import Seo from "../components/Seo";
+import { SITE_URL } from "../config";
 
 export default function Series() {
   const [series, setSeries] = useState([]);
@@ -53,6 +55,27 @@ export default function Series() {
 
   return (
     <>
+      <Seo
+        title="Watch Web Series Online"
+        description="Watch the latest web series online on MovieFlex. Browse seasons and episodes of your favourite shows."
+        path="/series"
+        image={series[0]?.poster}
+        schema={{
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: "Web Series on MovieFlex",
+          url: `${SITE_URL}/series`,
+          mainEntity: {
+            "@type": "ItemList",
+            itemListElement: series.slice(0, 20).map((s, i) => ({
+              "@type": "ListItem",
+              position: i + 1,
+              url: `${SITE_URL}/series/${s._id}`,
+              name: s.title,
+            })),
+          },
+        }}
+      />
       <Navbar />
 
       <div className="min-h-screen bg-[#080808] text-white">
