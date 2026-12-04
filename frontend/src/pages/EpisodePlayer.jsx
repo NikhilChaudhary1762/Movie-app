@@ -460,17 +460,7 @@ const EpisodePlayer = () => {
             {/* DOWNLOAD */}
             {(episode.downloadUrl || episode.videoUrl) && (
               <div className="mt-4">
-                <DownloadButton
-                  kind="episode"
-                  id={id}
-                  title={episode.title || `Episode ${episode.episodeNumber}`}
-                  subtitle={`${episode.series?.title || "Web Series"} · S${episode.seasonNumber} E${episode.episodeNumber}`}
-                  poster={episode.thumbnail || ""}
-                  seriesId={episode.series?._id || episode.series || ""}
-                  seriesTitle={episode.series?.title || ""}
-                  season={episode.seasonNumber}
-                  episode={episode.episodeNumber}
-                />
+                <DownloadButton kind="episode" id={id} />
               </div>
             )}
           </section>

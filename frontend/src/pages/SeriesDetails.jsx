@@ -1,8 +1,7 @@
 
 import { useEffect, useState } from "react";
-import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import {
-  Download,
   Play,
   ChevronDown,
   ArrowLeft,
@@ -17,10 +16,6 @@ import api from "../services/api";
 import Navbar from "../components/Navbar";
 import Seo from "../components/Seo";
 import DownloadButton from "../components/DownloadButton";
-import { useAuth } from "../context/AuthContext";
-import { useDownloadStore } from "../hooks/useDownloads";
-import { makeKey, startDownload } from "../services/offlineDownloads";
-import { isNative } from "../utils/native";
 import { SITE_URL } from "../config";
 
 const SeriesDetails = () => {
@@ -32,13 +27,6 @@ const SeriesDetails = () => {
   const [loading, setLoading] = useState(true);
   const [episodeLoading, setEpisodeLoading] = useState(false);
   const [error, setError] = useState("");
-  const [seasonMessage, setSeasonMessage] = useState("");
-  const [seasonBusy, setSeasonBusy] = useState(false);
-
-  const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { items: downloadItems } = useDownloadStore();
 
   useEffect(() => {
     const fetchSeries = async () => {
@@ -85,46 +73,6 @@ const SeriesDetails = () => {
 
     fetchEpisodes();
   }, [id, season, series]);
-
-  const downloadable = episodes.filter((episode) => episode.downloadUrl || episode.videoUrl);
-  const seasonDone = downloadable.filter(
-    (episode) => downloadItems[makeKey("episode", episode._id)]?.status === "done"
-  ).length;
-  const seasonMissing = downloadable.filter((episode) => {
-    const item = downloadItems[makeKey("episode", episode._id)];
-    return !item || item.status === "error";
-  });
-
-  // Queue every episode of the selected season (they download one by one).
-  const downloadSeason = async () => {
-    if (!isAuthenticated) {
-      navigate("/login", { state: { from: `${location.pathname}${location.search}` } });
-      return;
-    }
-    setSeasonBusy(true);
-    setSeasonMessage("");
-    try {
-      for (const episode of seasonMissing) {
-        // eslint-disable-next-line no-await-in-loop
-        await startDownload({
-          kind: "episode",
-          id: episode._id,
-          title: episode.title || `Episode ${episode.episodeNumber}`,
-          subtitle: `${series.title} · S${season} E${episode.episodeNumber}`,
-          poster: episode.thumbnail || series.poster || "",
-          seriesId: id,
-          seriesTitle: series.title,
-          season,
-          episode: episode.episodeNumber,
-        });
-      }
-      setSeasonMessage(`${seasonMissing.length} episode(s) added to Downloads.`);
-    } catch (err) {
-      setSeasonMessage(err?.response?.data?.message || err?.message || "Could not start downloads.");
-    } finally {
-      setSeasonBusy(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -367,28 +315,6 @@ const SeriesDetails = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-            {isNative && downloadable.length > 0 && (
-              <div className="flex flex-col items-start gap-1">
-                <button
-                  type="button"
-                  onClick={downloadSeason}
-                  disabled={seasonBusy || seasonMissing.length === 0}
-                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40
-                    bg-emerald-500/10 px-4 py-4 font-semibold text-emerald-300
-                    transition hover:bg-emerald-500/20 disabled:opacity-60"
-                >
-                  <Download size={18} />
-                  {seasonMissing.length === 0
-                    ? `Season ${season} downloaded`
-                    : seasonDone > 0
-                      ? `Download remaining (${seasonMissing.length})`
-                      : `Download Season ${season}`}
-                </button>
-                {seasonMessage && <span className="text-xs text-amber-300">{seasonMessage}</span>}
-              </div>
-            )}
-
             {/* Season Selector */}
             <div className="relative">
               <select
@@ -418,7 +344,6 @@ const SeriesDetails = () => {
                   -translate-y-1/2 pointer-events-none
                   text-gray-400"
               />
-            </div>
             </div>
           </div>
 
@@ -584,18 +509,7 @@ const SeriesDetails = () => {
 
                   {(episode.downloadUrl || episode.videoUrl) && (
                     <div className="absolute bottom-3 right-3">
-                      <DownloadButton
-                        variant="icon"
-                        kind="episode"
-                        id={episode._id}
-                        title={episode.title || `Episode ${episode.episodeNumber}`}
-                        subtitle={`${series.title} · S${season} E${episode.episodeNumber}`}
-                        poster={episode.thumbnail || series.poster || ""}
-                        seriesId={id}
-                        seriesTitle={series.title}
-                        season={season}
-                        episode={episode.episodeNumber}
-                      />
+                      <DownloadButton variant="icon" kind="episode" id={episode._id} />
                     </div>
                   )}
                   </div>

@@ -21,11 +21,6 @@ import EpisodePlayer from "./pages/EpisodePlayer";
 import Profile from "./pages/Profile";
 import Watchlist from "./pages/Watchlist";
 
-// Offline downloads (Android app)
-import Downloads from "./pages/Downloads";
-import OfflinePlayer from "./pages/OfflinePlayer";
-import OfflineBanner from "./components/OfflineBanner";
-
 // Admin Pages
 import Admin from "./pages/Admin";
 import AdminDashboard from "./pages/AdminDashboard";
@@ -37,7 +32,6 @@ import ProtectedRoute from "./components/ProtectedRoute";
 function App() {
   return (
     <BrowserRouter>
-      <OfflineBanner />
       <Routes>
 
         {/* Home Page */}
@@ -58,10 +52,6 @@ function App() {
         <Route path="/series/:id" element={<SeriesDetails />} />
         {/* Public episode playback; account is optional */}
         <Route path="/watch/episode/:id" element={<EpisodePlayer />} />
-
-        {/* Downloads: public on purpose, they must open without internet / login */}
-        <Route path="/downloads" element={<Downloads />} />
-        <Route path="/offline/:kind/:id" element={<OfflinePlayer />} />
 
         {/* Protected User Routes */}
         <Route element={<ProtectedRoute />}>

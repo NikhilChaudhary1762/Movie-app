@@ -12,9 +12,7 @@ import {
   Menu,
   X,
   Clapperboard,
-  Download,
 } from 'lucide-react'
-import { isNative } from '../utils/native'
 
 
 
@@ -71,8 +69,6 @@ const Navbar = () => {
     { name: 'Movies', path: '/movies', icon: Film },
     { name: 'Web Series', path: '/series', icon: Tv },
     { name: 'Watchlist', path: '/watchlist', icon: Bookmark },
-    // Offline downloads only exist inside the Android app.
-    ...(isNative ? [{ name: 'Downloads', path: '/downloads', icon: Download }] : []),
   ]
 
   const navClass = ({ isActive }) =>

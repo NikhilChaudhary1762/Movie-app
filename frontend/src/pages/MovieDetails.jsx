@@ -440,15 +440,7 @@ export default function MovieDetails() {
                 </button>
 
                 {mediaAccess?.downloadPath && (
-                  <DownloadButton
-                    kind="movie"
-                    id={id}
-                    title={movie.title}
-                    subtitle={[year !== 'N/A' ? year : '', movie.language, movie.duration ? `${movie.duration} min` : '']
-                      .filter(Boolean)
-                      .join(' · ')}
-                    poster={movie.poster}
-                  />
+                  <DownloadButton kind="movie" id={id} />
                 )}
 
                 <Link
