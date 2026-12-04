@@ -30,7 +30,7 @@ const getMovies = async (req, res) => {
     const movies = records.map((movie) => {
       const safeMovie = { ...movie };
       safeMovie.hasWatchUrl = Boolean(safeMovie.watchUrl);
-      safeMovie.hasDownloadUrl = Boolean(safeMovie.downloadUrl);
+      safeMovie.hasDownloadUrl = Boolean(safeMovie.downloadUrl || safeMovie.watchUrl);
       delete safeMovie.watchUrl;
       delete safeMovie.downloadUrl;
       return safeMovie;
@@ -67,7 +67,7 @@ const getMovieById = async (req, res) => {
 
     const safeMovie = movie.toObject();
     safeMovie.hasWatchUrl = Boolean(safeMovie.watchUrl);
-    safeMovie.hasDownloadUrl = Boolean(safeMovie.downloadUrl);
+    safeMovie.hasDownloadUrl = Boolean(safeMovie.downloadUrl || safeMovie.watchUrl);
     delete safeMovie.watchUrl;
     delete safeMovie.downloadUrl;
 
@@ -84,7 +84,6 @@ const getMovieById = async (req, res) => {
 };
 
 
-const { getSignedVideoUrl } = require("../config/b2Storage");
 
 // Playback never uses a time-limited link: the player streams through
 // /api/movies/:id/stream, which reads the private B2 file on every request
@@ -98,7 +97,7 @@ const getMovieAccess = async (req, res) => {
 
     const isAdmin = req.user?.role === "admin";
     const watchUrl = normalizeMediaRef(movie.watchUrl || "");
-    const downloadUrl = normalizeMediaRef(movie.downloadUrl || "");
+    const downloadUrl = normalizeMediaRef(movie.downloadUrl || movie.watchUrl || "");
 
     res.status(200).json({
       success: true,
@@ -117,23 +116,7 @@ const getMovieAccess = async (req, res) => {
   }
 };
 
-// GET /api/movies/:id/download  (login required) -> 302 to a fresh signed URL
-const downloadMovie = async (req, res) => {
-  try {
-    const movie = await Movie.findById(req.params.id).select("downloadUrl").lean();
-    if (!movie) return res.status(404).json({ success: false, message: "Movie not found" });
-
-    const ref = normalizeMediaRef(movie.downloadUrl || "");
-    if (!ref) return res.status(404).json({ success: false, message: "Download is not available" });
-
-    const target = ref.startsWith("b2://") ? await getSignedVideoUrl(ref, 3600) : ref;
-    res.set("Cache-Control", "no-store");
-    return res.redirect(302, target);
-  } catch (error) {
-    console.error("Movie download error:", error);
-    return res.status(500).json({ success: false, message: "Unable to create download link" });
-  }
-};
+// Downloads and streaming live in mediaStreamController.js
 
 // ===============================
 // CREATE MOVIE WITH VIDEO UPLOAD
@@ -263,7 +246,6 @@ module.exports = {
   getMovies,
   getMovieById,
   getMovieAccess,
-  downloadMovie,
   createMovie,
   deleteMovie,
   updateMovie,

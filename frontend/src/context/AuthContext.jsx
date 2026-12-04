@@ -5,7 +5,14 @@ import api from '../services/api'
 const AuthContext = createContext()
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null)
+  // Start from the last known user so the app still works offline.
+  const [user, setUser] = useState(() => {
+    try {
+      return localStorage.getItem('token') ? JSON.parse(localStorage.getItem('user') || 'null') : null
+    } catch {
+      return null
+    }
+  })
   const [loading, setLoading] = useState(true)
 
   // Load User
@@ -21,9 +28,16 @@ export const AuthProvider = ({ children }) => {
       try {
         const { data } = await api.get('/auth/me')
         setUser(data.user)
-      } catch {
-        localStorage.removeItem('token')
-        setUser(null)
+        localStorage.setItem('user', JSON.stringify(data.user))
+      } catch (error) {
+        // Only a real "token rejected" answer logs the user out. No internet,
+        // a sleeping server or a 5xx must NOT delete the login.
+        const status = error?.response?.status
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('token')
+          localStorage.removeItem('user')
+          setUser(null)
+        }
       } finally {
         setLoading(false)
       }
@@ -37,6 +51,7 @@ export const AuthProvider = ({ children }) => {
     const { data } = await api.post('/auth/signup', formData)
 
     localStorage.setItem('token', data.token)
+    localStorage.setItem('user', JSON.stringify(data.user))
     setUser(data.user)
 
     return data
@@ -47,6 +62,7 @@ export const AuthProvider = ({ children }) => {
     const { data } = await api.post('/auth/login', formData)
 
     localStorage.setItem('token', data.token)
+    localStorage.setItem('user', JSON.stringify(data.user))
     setUser(data.user)
 
     return data
@@ -55,6 +71,7 @@ export const AuthProvider = ({ children }) => {
   // Logout
   const logout = () => {
     localStorage.removeItem('token')
+    localStorage.removeItem('user')
     setUser(null)
   }
 

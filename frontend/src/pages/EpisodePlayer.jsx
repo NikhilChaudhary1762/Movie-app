@@ -4,7 +4,6 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Play,
-  Download,
   Clock,
   CheckCircle,
   Tv,
@@ -17,6 +16,8 @@ import {
 import api from "../services/api";
 import Navbar from "../components/Navbar";
 import Seo from "../components/Seo";
+import DownloadButton from "../components/DownloadButton";
+import { streamUrl, retryDelay, explainStreamFailure, MAX_RETRIES } from "../utils/stream";
 
 const EpisodePlayer = () => {
   const { id } = useParams();
@@ -32,16 +33,39 @@ const EpisodePlayer = () => {
   const [mediaError, setMediaError] = useState("");
   const [videoReload, setVideoReload] = useState(0);
   const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0); // 0-1 redirect, 2+ API proxy
 
   const progressKey = `episode-progress-${id}`;
   const retriesRef = useRef(0);
   const resumeAtRef = useRef(0);
+
+  // Android browsers support landscape locking while the native video is fullscreen.
+  useEffect(() => {
+    const handleFullscreenChange = async () => {
+      const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      try {
+        if (isFullscreen) await window.screen?.orientation?.lock?.("landscape");
+        else window.screen?.orientation?.unlock?.();
+      } catch (_) {
+        // Orientation locking is not available on every browser/device.
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+      try { window.screen?.orientation?.unlock?.(); } catch (_) {}
+    };
+  }, []);
 
   // LOAD EPISODE
   useEffect(() => {
     let active = true;
     retriesRef.current = 0;
     resumeAtRef.current = 0;
+    setAttempt(0);
+    setMediaError("");
 
     const fetchEpisode = async () => {
       try {
@@ -98,6 +122,7 @@ const EpisodePlayer = () => {
       setRetrying(true);
       setMediaError("");
       retriesRef.current = 0;
+      setAttempt(0);
       const res = await api.get(`/episodes/${id}`);
       const freshEpisode = res.data.episode || res.data;
       if (!freshEpisode?.videoUrl) {
@@ -113,26 +138,36 @@ const EpisodePlayer = () => {
     }
   };
 
-  const handleVideoError = () => {
+  const handleVideoError = async () => {
     const video = videoRef.current;
     const code = video?.error?.code;
 
-    // Network drop / server restart mid-episode: reconnect and continue from
-    // the same second (up to 5 times) before showing an error.
-    if ((code === 2 || code === 4 || !code) && retriesRef.current < 5) {
+    // Network drop / server restart / sleeping free server: reconnect and
+    // continue from the same second before showing an error. After two failed
+    // attempts the API streams the file itself (proxy mode, see utils/stream).
+    if ((code === 2 || code === 4 || !code) && retriesRef.current < MAX_RETRIES) {
       retriesRef.current += 1;
+      const nextAttempt = retriesRef.current;
       resumeAtRef.current = video?.currentTime || resumeAtRef.current;
-      setTimeout(() => setVideoReload((value) => value + 1), 1500 * retriesRef.current);
+      // Change URL and remount together, after the delay (no double loading).
+      setTimeout(() => {
+        setAttempt(nextAttempt);
+        setVideoReload((value) => value + 1);
+      }, retryDelay(nextAttempt));
       return;
     }
 
     const messages = {
       1: "Video loading was cancelled.",
-      2: "Network error while downloading the video. Check the B2 signed URL and bucket access.",
-      3: "The browser received the video but could not decode it. The file may use an unsupported codec; MP4 with H.264 video and AAC audio is recommended.",
-      4: "The video URL or format is not supported. Check that the B2 URL is valid and the file is browser-compatible."
+      2: "Network error while loading the video. Check your internet connection.",
+      3: "The player received the video but could not decode it. MP4 with H.264 video and AAC audio works everywhere.",
+      4: "The video could not be loaded from the server."
     };
-    setMediaError(messages[code] || "The browser could not load this video. Refresh the signed URL or check the B2 file and format.");
+    setMediaError(messages[code] || "The video could not be loaded.");
+
+    // Replace the generic text with the real reason from the API.
+    const reason = await explainStreamFailure("episode", id);
+    if (reason) setMediaError(reason);
   };
 
   // RESUME VIDEO
@@ -239,10 +274,9 @@ const EpisodePlayer = () => {
       ? Math.min((savedTime / duration) * 100, 100)
       : 0;
 
-  const token = localStorage.getItem("token") || "";
-  const apiBase = (api.defaults.baseURL || "").replace(/\/$/, "");
+  // Redirect first, API proxy after two failed attempts (see utils/stream).
   const videoUrl = episode.videoUrl?.startsWith("b2://")
-    ? `${apiBase}/episodes/${id}/stream?token=${encodeURIComponent(token)}`
+    ? streamUrl("episode", id, attempt)
     : (episode.videoUrl || "");
 
   const formatTime = (seconds) => {
@@ -270,13 +304,17 @@ const EpisodePlayer = () => {
 
         {/* TOP NAVIGATION */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <Link
-            to={`/series/${episode.series?._id || episode.series}`}
+          <button
+            type="button"
+            onClick={() => {
+              if (window.history.length > 1) navigate(-1);
+              else navigate(`/series/${episode.series?._id || episode.series}`);
+            }}
             className="inline-flex items-center gap-2 text-sm font-medium text-zinc-400 transition hover:text-white"
           >
             <ArrowLeft size={18} />
-            Back to Series
-          </Link>
+            Back
+          </button>
 
           <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/4 px-4 py-2 text-xs text-zinc-400">
             <Tv size={15} className="text-red-500" />
@@ -293,7 +331,7 @@ const EpisodePlayer = () => {
             controls
             autoPlay
             playsInline
-            className="aspect-video w-full bg-black"
+            className="mx-auto block max-h-[78vh] w-full bg-black object-contain"
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleEnded}
@@ -417,18 +455,24 @@ const EpisodePlayer = () => {
                 </button>
               )}
 
-              {episode.downloadUrl && (
-                <a
-                  href={`${apiBase}/episodes/${id}/download?token=${encodeURIComponent(token)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-zinc-300 transition hover:border-green-500/40 hover:text-green-400"
-                >
-                  <Download size={17} />
-                  Download
-                </a>
-              )}
             </div>
+
+            {/* DOWNLOAD */}
+            {(episode.downloadUrl || episode.videoUrl) && (
+              <div className="mt-4">
+                <DownloadButton
+                  kind="episode"
+                  id={id}
+                  title={episode.title || `Episode ${episode.episodeNumber}`}
+                  subtitle={`${episode.series?.title || "Web Series"} · S${episode.seasonNumber} E${episode.episodeNumber}`}
+                  poster={episode.thumbnail || ""}
+                  seriesId={episode.series?._id || episode.series || ""}
+                  seriesTitle={episode.series?.title || ""}
+                  season={episode.seasonNumber}
+                  episode={episode.episodeNumber}
+                />
+              </div>
+            )}
           </section>
 
           {/* RIGHT SIDEBAR */}

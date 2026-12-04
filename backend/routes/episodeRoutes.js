@@ -3,7 +3,13 @@ const router = express.Router();
 const protect = require("../middleware/authMiddleware");
 const admin = require("../middleware/adminMiddleware");
 const streamAuth = require("../middleware/streamAuth");
-const { streamEpisode } = require("../controllers/mediaStreamController");
+const {
+  streamEpisode,
+  checkEpisode,
+  requireUser,
+  downloadEpisode,
+  downloadLinkEpisode,
+} = require("../controllers/mediaStreamController");
 
 const {
   getAllEpisodes,
@@ -12,16 +18,20 @@ const {
   updateEpisode,
   deleteEpisode,
   getEpisodesBySeriesAndSeason,
-  downloadEpisode,
 } = require("../controllers/episodeController");
 
+// Playback is public; login is optional.
 router.get("/:id/stream", streamAuth, streamEpisode);
-router.get("/:id/download", streamAuth, downloadEpisode);
+router.get("/:id/stream-check", checkEpisode);
 
-// Episode media URLs are signed; require a logged-in user to retrieve them.
-router.get("/series/:seriesId/season/:seasonNumber", protect, getEpisodesBySeriesAndSeason);
+// Downloads need a logged-in user.
+router.get("/:id/download-link", streamAuth, requireUser, downloadLinkEpisode);
+router.get("/:id/download", streamAuth, requireUser, downloadEpisode);
+
+// Episode lists.
+router.get("/series/:seriesId/season/:seasonNumber", getEpisodesBySeriesAndSeason);
 router.get("/", protect, admin, getAllEpisodes);
-router.get("/:id", protect, getEpisodeById);
+router.get("/:id", getEpisodeById);
 
 // Only administrators may create, edit, or delete episodes.
 router.post("/", protect, admin, createEpisode);

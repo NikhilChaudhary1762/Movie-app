@@ -1,0 +1,22 @@
+import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: 'com.movieflex.app',
+  appName: 'MovieFlex',
+  webDir: 'dist',
+  server: {
+    // Loads the existing deployed MovieFlex website; no UI redesign or duplicate frontend.
+    url: 'https://movieflex98.onrender.com',
+    cleartext: false,
+    allowNavigation: ['movieflex98.onrender.com', 'movieflex99.onrender.com'],
+  },
+  android: {
+    allowMixedContent: false,
+  },
+  plugins: {
+    SplashScreen: { launchShowDuration: 1500, launchAutoHide: true },
+    StatusBar: { overlaysWebView: false },
+  },
+};
+
+export default config;

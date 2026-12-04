@@ -4,7 +4,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import Seo from '../components/Seo'
+import DownloadButton from '../components/DownloadButton'
 import { SITE_URL } from '../config'
+import { streamUrl, retryDelay, explainStreamFailure, MAX_RETRIES } from '../utils/stream'
 
 const getYouTubeEmbedUrl = (url) => {
   try {
@@ -49,29 +51,36 @@ export default function MovieDetails() {
   const [mediaAccess, setMediaAccess] = useState(null)
   const [mediaLoading, setMediaLoading] = useState(false)
   const [playerKey, setPlayerKey] = useState(0)
+  const [videoErrorMessage, setVideoErrorMessage] = useState('')
+  const [attempt, setAttempt] = useState(0) // 0-1 redirect, 2+ API proxy
   const videoRef = useRef(null)
   const resumeAtRef = useRef(0)
   const retriesRef = useRef(0)
 
-  // Backend URL builders. Playback and download go through the API, which
-  // reads the private file / makes a fresh link on every request, so nothing
-  // stored in the page can "expire" while someone is watching.
-  const apiBase = (api.defaults.baseURL || '').replace(/\/$/, '')
-  const tokenQuery = () =>
-    `token=${encodeURIComponent(localStorage.getItem('token') || '')}`
-  const streamSrc = `${apiBase}/movies/${id}/stream?${tokenQuery()}`
+  // Playback goes through the API. First attempts use a fast redirect to the
+  // private file; after two failed attempts the API streams the file itself.
+  const streamSrc = streamUrl('movie', id, attempt)
 
   // If the connection drops mid-movie (sleeping phone, network change, server
   // restart) reconnect and continue from the same second instead of failing.
-  const handleVideoError = () => {
+  const handleVideoError = async () => {
     const video = videoRef.current
-    if (retriesRef.current < 5) {
+    if (retriesRef.current < MAX_RETRIES) {
       retriesRef.current += 1
       resumeAtRef.current = video?.currentTime || resumeAtRef.current
-      setTimeout(() => setPlayerKey((k) => k + 1), 1500 * retriesRef.current)
+      const nextAttempt = retriesRef.current
+      // Change URL and remount together, after the delay (no double loading).
+      setTimeout(() => {
+        setAttempt(nextAttempt)
+        setPlayerKey((k) => k + 1)
+      }, retryDelay(nextAttempt))
       return
     }
+    setVideoErrorMessage('')
     setVideoError(true)
+    // Ask the API for the real reason instead of showing a generic message.
+    const reason = await explainStreamFailure('movie', id)
+    setVideoErrorMessage(reason)
   }
 
   const handleLoadedMetadata = () => {
@@ -99,27 +108,13 @@ export default function MovieDetails() {
   }
 
   const openMovie = () => {
-    if (!requireLogin(`${location.pathname}#watch`)) return
     document.getElementById('watch')?.scrollIntoView({ behavior: 'smooth' })
   }
 
-  const downloadMovie = () => {
-    if (!requireLogin()) return
-    // The server creates a brand-new download link at the moment of the click.
-    window.open(
-      `${apiBase}/movies/${id}/download?${tokenQuery()}`,
-      '_blank',
-      'noopener,noreferrer'
-    )
-  }
 
   useEffect(() => {
     let cancelled = false
     const loadMediaAccess = async () => {
-      if (!isAuthenticated) {
-        setMediaAccess(null)
-        return
-      }
       try {
         setMediaLoading(true)
         const { data } = await api.get(`/movies/${id}/access`)
@@ -132,7 +127,7 @@ export default function MovieDetails() {
     }
     loadMediaAccess()
     return () => { cancelled = true }
-  }, [id, isAuthenticated])
+  }, [id])
 
   // FETCH MOVIE DETAILS
   useEffect(() => {
@@ -142,6 +137,9 @@ export default function MovieDetails() {
       setLoading(true)
       setError('')
       setVideoError(false)
+      setAttempt(0)
+      retriesRef.current = 0
+      resumeAtRef.current = 0
 
       try {
         const [movieResponse, moviesResponse] = await Promise.all([
@@ -441,6 +439,18 @@ export default function MovieDetails() {
                       : '🤍 Add to Watchlist'}
                 </button>
 
+                {mediaAccess?.downloadPath && (
+                  <DownloadButton
+                    kind="movie"
+                    id={id}
+                    title={movie.title}
+                    subtitle={[year !== 'N/A' ? year : '', movie.language, movie.duration ? `${movie.duration} min` : '']
+                      .filter(Boolean)
+                      .join(' · ')}
+                    poster={movie.poster}
+                  />
+                )}
+
                 <Link
                   to="/"
                   className="rounded-xl border border-zinc-700 bg-zinc-900/80 px-6 py-3.5 font-semibold text-zinc-300 transition hover:border-zinc-500 hover:bg-zinc-800"
@@ -448,17 +458,9 @@ export default function MovieDetails() {
                   ← Home
                 </Link>
 
-                {movie.hasDownloadUrl && (
-                  <button
-                    type="button"
-                    onClick={downloadMovie}
-                    disabled={mediaLoading}
-                    className="rounded-xl border border-green-500/40 bg-green-500/10 px-6 py-3.5 font-bold text-green-400 transition hover:border-green-500 hover:bg-green-500/20 disabled:opacity-50"
-                  >
-                    {mediaLoading ? 'Please wait...' : '⬇ Download'}
-                  </button>
-                )}
+
               </div>
+
 
               {watchlistMessage && (
                 <p className="mt-4 text-sm text-pink-400">
@@ -529,13 +531,7 @@ export default function MovieDetails() {
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
-            {!isAuthenticated ? (
-              <div className="flex aspect-video flex-col items-center justify-center gap-4 p-6 text-center">
-                <p className="text-lg font-semibold text-white">Login required to watch this movie</p>
-                <p className="text-sm text-zinc-400">Create a free account or login to start watching.</p>
-                <button onClick={() => requireLogin()} className="rounded-xl bg-red-600 px-6 py-3 font-bold text-white">Login / Sign up</button>
-              </div>
-            ) : mediaLoading ? (
+            {mediaLoading ? (
               <div className="flex aspect-video items-center justify-center text-zinc-300">Loading secure video...</div>
             ) : !mediaAccess?.watchUrl && !mediaAccess?.streamPath ? (
               <div className="flex aspect-video items-center justify-center text-zinc-400">Video link is not available.</div>
@@ -544,13 +540,15 @@ export default function MovieDetails() {
                 <p className="text-red-400">
                   Video load nahi ho paya.
                 </p>
-                <p className="text-sm text-zinc-400">
-                  Connection toot gaya tha. Dobara try karein.
+                <p className="max-w-md text-sm text-zinc-400">
+                  {videoErrorMessage || 'Connection toot gaya tha. Dobara try karein.'}
                 </p>
                 <button
                   type="button"
                   onClick={() => {
                     retriesRef.current = 0
+                    setAttempt(0)
+                    setVideoErrorMessage('')
                     setVideoError(false)
                     setPlayerKey((k) => k + 1)
                   }}
@@ -567,7 +565,7 @@ export default function MovieDetails() {
                 controls
                 playsInline
                 preload="metadata"
-                className="aspect-video w-full bg-black"
+                className="mx-auto block max-h-[78vh] w-full bg-black object-contain"
                 onLoadedMetadata={handleLoadedMetadata}
                 onTimeUpdate={handleTimeUpdate}
                 onError={handleVideoError}

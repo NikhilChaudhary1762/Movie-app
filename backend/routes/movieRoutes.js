@@ -5,7 +5,6 @@ const {
   getMovies,
   getMovieById,
   getMovieAccess,
-  downloadMovie,
   createMovie,
   deleteMovie,
   updateMovie
@@ -14,12 +13,27 @@ const {
 const protect = require("../middleware/authMiddleware");
 const admin = require("../middleware/adminMiddleware");
 const streamAuth = require("../middleware/streamAuth");
-const { streamMovie } = require("../controllers/mediaStreamController");
+const {
+  streamMovie,
+  checkMovie,
+  requireUser,
+  downloadMovie,
+  downloadLinkMovie,
+} = require("../controllers/mediaStreamController");
 
 router.get("/", getMovies);
+
+// Playback is public; login is optional.
 router.get("/:id/stream", streamAuth, streamMovie);
-router.get("/:id/access", protect, getMovieAccess);
-router.get("/:id/download", streamAuth, downloadMovie);
+router.get("/:id/stream-check", checkMovie);
+router.get("/:id/access", streamAuth, getMovieAccess);
+
+// Downloads need a logged-in user.
+// download-link -> JSON { url, filename, size } (used by the Android app)
+// download      -> 302 to a fresh signed URL (used by the browser)
+router.get("/:id/download-link", streamAuth, requireUser, downloadLinkMovie);
+router.get("/:id/download", streamAuth, requireUser, downloadMovie);
+
 router.get("/:id", getMovieById);
 
 router.post("/", protect, admin, createMovie);

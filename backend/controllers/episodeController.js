@@ -1,14 +1,6 @@
 const Episode = require("../models/Episode");
 const Series = require("../models/Series");
-const { getSignedVideoUrl } = require("../config/b2Storage");
 const { normalizeMediaRef } = require("../utils/mediaRef");
-
-const signMedia = async (value, expiresIn = 86400) => {
-  if (typeof value === "string" && value.startsWith("b2://")) {
-    return getSignedVideoUrl(value, expiresIn);
-  }
-  return value || "";
-};
 
 // GET EPISODES BY SERIES AND SEASON
 const getEpisodesBySeriesAndSeason = async (req, res) => {
@@ -24,7 +16,7 @@ const getEpisodesBySeriesAndSeason = async (req, res) => {
       // Keep private B2 keys intact so the frontend uses the authenticated
       // /api/episodes/:id/stream proxy instead of exposing a direct B2 URL.
       videoUrl: episode.videoUrl || "",
-      downloadUrl: req.user?.role === "admin" ? (episode.downloadUrl || "") : (episode.downloadUrl ? "download" : ""),
+      downloadUrl: req.user?.role === "admin" ? (episode.downloadUrl || episode.videoUrl || "") : ((episode.downloadUrl || episode.videoUrl) ? "download" : ""),
     })));
 
     return res.status(200).json({ success: true, count: episodes.length, episodes });
@@ -44,7 +36,7 @@ const getAllEpisodes = async (req, res) => {
       // Keep private B2 keys intact so the frontend uses the authenticated
       // /api/episodes/:id/stream proxy instead of exposing a direct B2 URL.
       videoUrl: episode.videoUrl || "",
-      downloadUrl: req.user?.role === "admin" ? (episode.downloadUrl || "") : (episode.downloadUrl ? "download" : ""),
+      downloadUrl: req.user?.role === "admin" ? (episode.downloadUrl || episode.videoUrl || "") : ((episode.downloadUrl || episode.videoUrl) ? "download" : ""),
     })));
     return res.status(200).json({ success: true, episodes });
   } catch (error) {
@@ -61,7 +53,7 @@ const getEpisodeById = async (req, res) => {
     // Do not convert b2:// video keys into public-facing signed URLs.
     // EpisodePlayer detects b2:// and streams through the authenticated API proxy.
     // Download links are created fresh on click via /api/episodes/:id/download.
-    if (req.user?.role !== "admin") episode.downloadUrl = episode.downloadUrl ? "download" : "";
+    if (req.user?.role !== "admin") episode.downloadUrl = (episode.downloadUrl || episode.videoUrl) ? "download" : "";
     return res.json({ success: true, episode });
   } catch (error) {
     console.error("Get episode error:", error);
@@ -131,24 +123,9 @@ const deleteEpisode = async (req, res) => {
   }
 };
 
-// GET /api/episodes/:id/download (login required) -> 302 to a fresh signed URL
-const downloadEpisode = async (req, res) => {
-  try {
-    const episode = await Episode.findById(req.params.id).select("downloadUrl videoUrl").lean();
-    if (!episode) return res.status(404).json({ success: false, message: "Episode not found" });
-    const ref = normalizeMediaRef(episode.downloadUrl || "");
-    if (!ref) return res.status(404).json({ success: false, message: "Download is not available" });
-    const target = ref.startsWith("b2://") ? await getSignedVideoUrl(ref, 3600) : ref;
-    res.set("Cache-Control", "no-store");
-    return res.redirect(302, target);
-  } catch (error) {
-    console.error("Episode download error:", error);
-    return res.status(500).json({ success: false, message: "Unable to create download link" });
-  }
-};
+// Downloads and streaming live in mediaStreamController.js
 
 module.exports = {
-  downloadEpisode,
   getAllEpisodes,
   getEpisodeById,
   createEpisode,

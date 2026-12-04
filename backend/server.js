@@ -26,31 +26,24 @@ const app = express();
 // Keep stable production origins here and allow this project's Vercel previews.
 const allowedOrigins = [
   "http://localhost:5173",
+  // Android / iOS app (Capacitor WebView origins). Without these the app
+  // cannot call this API at all.
   "https://localhost",
   "http://localhost",
+  "capacitor://localhost",
+  "ionic://localhost",
   "https://movieflex98.onrender.com",
   "https://movieflex99.onrender.com",
-  ...(process.env.FRONTEND_URL || "")
-    .split(",")
-    .map((value) => value.trim().replace(/\/+$/, ""))
-    .filter(Boolean),
-  ...(process.env.ALLOWED_ORIGINS || "")
-    .split(",")
-    .map((value) => value.trim().replace(/\/+$/, ""))
-    .filter(Boolean),
+  ...(process.env.FRONTEND_URL || "").split(",").map((value) => value.trim().replace(/\/+$/, "")).filter(Boolean),
+  ...(process.env.ALLOWED_ORIGINS || "").split(",").map((value) => value.trim().replace(/\/+$/, "")).filter(Boolean),
 ];
 
 // Example: https://movie-app99-<deployment-id>-nikhilchaudhary1762.vercel.app
-const vercelPreviewOrigin =
-  /^https:\/\/(?:movie-app99|movie)-[a-z0-9-]+-nikhilchaudhary1762\.vercel\.app$/i;
+const vercelPreviewOrigin = /^https:\/\/(?:movie-app99|movie)-[a-z0-9-]+-nikhilchaudhary1762\.vercel\.app$/i;
 
 const corsOptions = {
   origin(origin, callback) {
-    if (
-      !origin ||
-      allowedOrigins.includes(origin) ||
-      vercelPreviewOrigin.test(origin)
-    ) {
+    if (!origin || allowedOrigins.includes(origin) || vercelPreviewOrigin.test(origin)) {
       return callback(null, true);
     }
 
@@ -59,12 +52,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: [
-    "Content-Type",
-    "Authorization",
-    "Range",
-    "X-Multipart-Session",
-  ],
+  allowedHeaders: ["Content-Type", "Authorization", "Range", "X-Multipart-Session"],
   exposedHeaders: [
     "Content-Length",
     "Content-Range",
@@ -103,12 +91,8 @@ app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/series", seriesRoutes);
 app.use("/api/episodes", episodeRoutes);
 app.use("/api/seo", seoRoutes);
-
 // Same sitemap at the API root too, handy for Search Console.
-app.use("/sitemap.xml", (req, res, next) => {
-  req.url = "/sitemap.xml";
-  seoRoutes(req, res, next);
-});
+app.use("/sitemap.xml", (req, res, next) => { req.url = "/sitemap.xml"; seoRoutes(req, res, next); });
 
 // Movie video upload
 app.use("/api/upload", uploadRoutes);
@@ -163,13 +147,23 @@ const startServer = async () => {
   try {
     await connectDB();
 
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`MovieFlex server running on port ${PORT}`);
     });
+
+    // Render / Cloudflare keep idle connections open longer than Node's default
+    // 5 s. When Node closes first the proxy answers 502 for the next request.
+    server.keepAliveTimeout = 120 * 1000;
+    server.headersTimeout = 125 * 1000;
+    server.requestTimeout = 0; // never cut long video streams
   } catch (error) {
     console.error("Server startup error:", error.message);
     process.exit(1);
   }
 };
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled promise rejection:", reason);
+});
 
 startServer();

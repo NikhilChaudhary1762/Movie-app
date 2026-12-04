@@ -1,0 +1,17 @@
+{
+  "appId": "com.movieflex.app",
+  "appName": "MovieFlex",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "launchAutoHide": true
+    },
+    "StatusBar": {
+      "overlaysWebView": false
+    }
+  }
+}

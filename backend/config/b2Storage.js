@@ -5,6 +5,8 @@ console.log("B2_REGION:", JSON.stringify(process.env.B2_REGION));
 const {
   S3Client,
   GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
   CreateMultipartUploadCommand,
   UploadPartCommand,
   CompleteMultipartUploadCommand,
@@ -376,6 +378,67 @@ async function getVideoObject(fileKey, range) {
   return client.send(command);
 }
 
+// Turn a stored "b2://key" reference into a clean object key.
+function toObjectKey(fileKey) {
+  if (!fileKey || typeof fileKey !== "string") throw new Error("B2 file key is missing");
+  let key = fileKey.startsWith("b2://") ? fileKey.slice(5) : fileKey;
+  key = key.replace(/^\/+/, "");
+  if (!key || key.includes("..")) throw new Error("Invalid B2 file key");
+  return key;
+}
+
+// Make a download file name that is safe inside a Content-Disposition header.
+function safeDownloadName(preferred, key) {
+  const ext = path.extname(key).toLowerCase() || ".mp4";
+  const base = String(preferred || "")
+    .replace(/[\u0000-\u001f\u007f"\\/:*?<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  if (!base) return path.basename(key).replace(/["\\]/g, "_");
+  return base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`;
+}
+
+// Generate a signed attachment URL for downloads (browser or Android app).
+async function getSignedDownloadUrl(fileKey, expiresIn = 3600, downloadName) {
+  checkB2();
+  const key = toObjectKey(fileKey);
+  const filename = safeDownloadName(downloadName, key);
+  const ascii = filename.replace(/[^\x20-\x7e]/g, "_");
+  const command = new GetObjectCommand({
+    Bucket: process.env.B2_BUCKET.trim(),
+    Key: key,
+    ResponseContentType: getContentType(key),
+    ResponseContentDisposition: `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+  });
+  return { url: await getSignedUrl(client, command, { expiresIn }), filename };
+}
+
+// Cheap existence / size check for a stored video (HEAD request to B2).
+async function headVideoObject(fileKey) {
+  checkB2();
+  const key = toObjectKey(fileKey);
+  const result = await client.send(
+    new HeadObjectCommand({ Bucket: process.env.B2_BUCKET.trim(), Key: key })
+  );
+  return {
+    key,
+    size: Number(result.ContentLength || 0),
+    contentType: result.ContentType || getContentType(key),
+    etag: result.ETag || "",
+    lastModified: result.LastModified || null
+  };
+}
+
+// Verifies that the application key can actually read the bucket.
+async function checkBucketAccess() {
+  checkB2();
+  await client.send(
+    new ListObjectsV2Command({ Bucket: process.env.B2_BUCKET.trim(), MaxKeys: 1 })
+  );
+  return true;
+}
+
 // Generate private video signed URL
 async function getSignedVideoUrl(fileKey, expiresIn = 86400) {
   checkB2();
@@ -412,7 +475,12 @@ async function getSignedVideoUrl(fileKey, expiresIn = 86400) {
 module.exports = {
   uploadVideo,
   getSignedVideoUrl,
+  getSignedDownloadUrl,
   getVideoObject,
+  headVideoObject,
+  checkBucketAccess,
+  toObjectKey,
+  getContentType,
   createMultipartVideo,
   signMultipartPart,
   listMultipartParts,

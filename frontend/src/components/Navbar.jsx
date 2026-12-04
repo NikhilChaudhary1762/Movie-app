@@ -1,7 +1,7 @@
 
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   Home,
   Film,
@@ -12,7 +12,9 @@ import {
   Menu,
   X,
   Clapperboard,
+  Download,
 } from 'lucide-react'
+import { isNative } from '../utils/native'
 
 
 
@@ -69,6 +71,8 @@ const Navbar = () => {
     { name: 'Movies', path: '/movies', icon: Film },
     { name: 'Web Series', path: '/series', icon: Tv },
     { name: 'Watchlist', path: '/watchlist', icon: Bookmark },
+    // Offline downloads only exist inside the Android app.
+    ...(isNative ? [{ name: 'Downloads', path: '/downloads', icon: Download }] : []),
   ]
 
   const navClass = ({ isActive }) =>
@@ -88,6 +92,23 @@ const Navbar = () => {
 
         <div className="h-20 flex items-center justify-between">
 
+          <div className="flex items-center gap-3">
+            {location.pathname !== "/" && (
+              <button
+                type="button"
+                aria-label="Go to previous page"
+                title="Back to previous page"
+                onClick={() => {
+                  const index = window.history.state?.idx;
+                  if (typeof index === "number" && index > 0) navigate(-1);
+                  else navigate("/");
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-gray-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <span aria-hidden="true">←</span>
+              </button>
+            )}
+
           {/* Logo */}
           <Link
             to="/"
@@ -103,6 +124,7 @@ const Navbar = () => {
               Movie<span className="text-red-600">Flex</span>
             </span>
           </Link>
+          </div>
 
           {/* Desktop Navigation */}
           <div className="hidden lg:flex items-center gap-2">
